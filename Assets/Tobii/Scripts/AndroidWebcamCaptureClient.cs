@@ -197,6 +197,7 @@ public class AndroidWebcamCaptureClient : MonoBehaviour
                 // The mediaCaptureEvent is no longer raised on Android: its other listener, the
                 // FrameDataPreview debug view, uploads a texture and must stay on the main thread.
                 PreviewSink?.Invoke(rawData, width, height);
+                GlareProbe.Sample(rawData, width, height);
                 if (_worker != null)
                     _worker.Submit(rawData, width, height, timestampUs - _firstTimestampUs);
             }

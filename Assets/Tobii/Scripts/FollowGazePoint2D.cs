@@ -198,15 +198,40 @@ public class FollowGazePoint2D : MonoBehaviour
         }
     }
 
+    void OnEnable()
+    {
+        GazeStability.Reset();
+        GazeStability.Recording = true;
+        GazeStability.InvalidAfterSample += OnInvalidAfterSample;
+    }
+
     void OnDisable()
     {
+        GazeStability.InvalidAfterSample -= OnInvalidAfterSample;
+        GazeStability.Recording = false;
+        GazeStability.Flush();
         // The pointer is hidden between sessions; start from fresh samples when it shows again.
         _smoother.Reset();
         _hasDisplayedPosition = false;
     }
 
+    void OnApplicationPause(bool paused)
+    {
+        if (paused)
+            GazeStability.Flush();
+    }
+
+    // The sample just before an invalid frame was taken with the lids closing: take it back.
+    private void OnInvalidAfterSample()
+    {
+        _smoother.UndoLastSample();
+    }
+
     public void OnGazePoint(Vector2 normalizedGazePoint)
     {
+        // Blinks and head movement: the dot holds still and nothing is learnt from the sample.
+        if (!GazeStability.Accept(normalizedGazePoint))
+            return;
         _normalisedGazepoint = normalizedGazePoint;
         _smoother.FixationRadius = fixationRadiusScreenFraction * Screen.width;
         _smoother.FixationWindowSeconds = fixationWindowSeconds;

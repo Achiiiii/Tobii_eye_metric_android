@@ -38,12 +38,62 @@ public class FixationSmoother
         _recentCount = 0;
         _recentIndex = 0;
         _jumpPending = false;
+        _canUndo = false;
         HasOutput = false;
         Spread = 0f;
     }
 
+    // The state before the last AddSample, so a sample found to be bad afterwards can be taken back.
+    private bool _canUndo;
+    private bool _undoJumpPending, _undoHasOutput;
+    private Vector2 _undoBeforeJump, _undoOutput;
+    private float _undoSpread;
+    private readonly List<(float time, Vector2 position)> _undoFixation = new List<(float time, Vector2 position)>();
+    private readonly List<Vector2> _undoCandidates = new List<Vector2>();
+    private readonly Vector2[] _undoRecent = new Vector2[3];
+    private int _undoRecentCount, _undoRecentIndex;
+
+    // Takes back the last sample. Only one step; false when there is nothing to take back.
+    public bool UndoLastSample()
+    {
+        if (!_canUndo)
+            return false;
+        _canUndo = false;
+        _jumpPending = _undoJumpPending;
+        _beforeJump = _undoBeforeJump;
+        _fixation.Clear();
+        _fixation.AddRange(_undoFixation);
+        _saccadeCandidates.Clear();
+        _saccadeCandidates.AddRange(_undoCandidates);
+        System.Array.Copy(_undoRecent, _recent, _recent.Length);
+        _recentCount = _undoRecentCount;
+        _recentIndex = _undoRecentIndex;
+        HasOutput = _undoHasOutput;
+        Output = _undoOutput;
+        Spread = _undoSpread;
+        return true;
+    }
+
+    private void SaveUndo()
+    {
+        _canUndo = true;
+        _undoJumpPending = _jumpPending;
+        _undoBeforeJump = _beforeJump;
+        _undoFixation.Clear();
+        _undoFixation.AddRange(_fixation);
+        _undoCandidates.Clear();
+        _undoCandidates.AddRange(_saccadeCandidates);
+        System.Array.Copy(_recent, _undoRecent, _recent.Length);
+        _undoRecentCount = _recentCount;
+        _undoRecentIndex = _recentIndex;
+        _undoHasOutput = HasOutput;
+        _undoOutput = Output;
+        _undoSpread = Spread;
+    }
+
     public void AddSample(float time, Vector2 raw)
     {
+        SaveUndo();
         if (_jumpPending)
         {
             _jumpPending = false;

@@ -92,6 +92,12 @@ public class StreamEngineDevice : MonoBehaviour
     // off means the FOV or display setup is still wrong. Summed on the frame worker thread, logged
     // every few seconds as [EYEPOS].
     private static readonly tobii_gaze_origin_callback_t s_gazeOriginCallback = OnGazeOrigin;
+    // How open each eye is, if the processor provides it: summed like the eye positions, logged as [OPEN],
+    // and the latest value goes to the gaze log.
+    private static readonly tobii_absolut_eye_openness_callback_t s_opennessCallback = OnEyeOpenness;
+    private static float s_openLeftSum, s_openRightSum, s_openMin = float.MaxValue, s_openMax;
+    private static int s_openSamples, s_openFrames;
+    private static bool s_opennessSubscribed;
     private static readonly object s_eyeLock = new object();
     private static Vector3 s_leftSum, s_rightSum;
     private static float s_ipdSum;
@@ -430,6 +436,31 @@ public class StreamEngineDevice : MonoBehaviour
 
         result = ScreenbasedInterop.tobii_gaze_origin_subscribe(deviceContext, s_gazeOriginCallback, IntPtr.Zero);
         Debug.Log("[EYEPOS] gaze origin subscribe: " + result);
+
+        result = ScreenbasedInterop.tobii_absolute_eye_openness_subscribe(deviceContext, s_opennessCallback, IntPtr.Zero);
+        s_opennessSubscribed = result == tobii_error_t.TOBII_ERROR_NO_ERROR;
+        Debug.Log("[OPEN] eye openness subscribe: " + result);
+    }
+
+    [MonoPInvokeCallback(typeof(tobii_absolut_eye_openness_callback_t))]
+    private static void OnEyeOpenness(ref tobii_absolute_eye_openness_t data, IntPtr userData)
+    {
+        bool left = data.left_validity == tobii_validity_t.TOBII_VALIDITY_VALID;
+        bool right = data.right_validity == tobii_validity_t.TOBII_VALIDITY_VALID;
+        float mean = left && right ? (data.left_eye_openness + data.right_eye_openness) * 0.5f
+            : left ? data.left_eye_openness : right ? data.right_eye_openness : float.NaN;
+        GazeStability.EyeOpenness = mean;
+        lock (s_eyeLock)
+        {
+            s_openFrames++;
+            if (!left || !right)
+                return;
+            s_openLeftSum += data.left_eye_openness;
+            s_openRightSum += data.right_eye_openness;
+            s_openMin = Mathf.Min(s_openMin, mean);
+            s_openMax = Mathf.Max(s_openMax, mean);
+            s_openSamples++;
+        }
     }
 
     [MonoPInvokeCallback(typeof(tobii_gaze_origin_callback_t))]
@@ -475,8 +506,32 @@ public class StreamEngineDevice : MonoBehaviour
             s_ipdSum = 0f;
             s_eyeSamples = s_eyeFrames = 0;
         }
+        LogOpenness();
         Vector3 mid = (left + right) * 0.5f;
         Debug.Log($"[EYEPOS] IPD {ipd:0.0} mm | left ({left.x:0},{left.y:0},{left.z:0}) right ({right.x:0},{right.y:0},{right.z:0}) mm | eyes at {mid.magnitude / 10f:0.0} cm | {samples}/{frames} valid");
+    }
+
+    private static void LogOpenness()
+    {
+        float l, r, min, max;
+        int samples, frames;
+        lock (s_eyeLock)
+        {
+            samples = s_openSamples;
+            frames = s_openFrames;
+            l = samples > 0 ? s_openLeftSum / samples : 0f;
+            r = samples > 0 ? s_openRightSum / samples : 0f;
+            min = s_openMin;
+            max = s_openMax;
+            s_openLeftSum = s_openRightSum = 0f;
+            s_openMin = float.MaxValue;
+            s_openMax = 0f;
+            s_openSamples = s_openFrames = 0;
+        }
+        if (frames == 0)
+            return;
+        Debug.Log(samples == 0 ? $"[OPEN] 0/{frames} valid"
+            : $"[OPEN] left {l:0.000} right {r:0.000} | min {min:0.000} max {max:0.000} | {samples}/{frames} valid");
     }
 
     // Called from AndroidWebcamCaptureClient when camera is initialized
@@ -499,14 +554,14 @@ public class StreamEngineDevice : MonoBehaviour
             return;
         }
 
-        if (gazePoint.validity == tobii_validity_t.TOBII_VALIDITY_VALID)
+        // An invalid frame (eyes shut or not found) is queued as NaN so GazeStability sees the blink.
+        Vector2 point = gazePoint.validity == tobii_validity_t.TOBII_VALIDITY_VALID
+            ? new Vector2(gazePoint.position.x, gazePoint.position.y)
+            : new Vector2(float.NaN, float.NaN);
+        lock (instance.gazeQueueLock)
         {
-            Vector2 point = new Vector2(gazePoint.position.x, gazePoint.position.y);
-            lock (instance.gazeQueueLock)
-            {
-                if (instance.gazePointQueue.Count < 10)
-                    instance.gazePointQueue.Enqueue((point, GazeLatencyStats.Now()));
-            }
+            if (instance.gazePointQueue.Count < 10)
+                instance.gazePointQueue.Enqueue((point, GazeLatencyStats.Now()));
         }
     }
 
@@ -520,14 +575,14 @@ public class StreamEngineDevice : MonoBehaviour
             return;
         }
 
-        if (gazePoint.validity == tobii_validity_t.TOBII_VALIDITY_VALID)
+        // An invalid frame (eyes shut or not found) is queued as NaN so GazeStability sees the blink.
+        Vector2 point = gazePoint.validity == tobii_validity_t.TOBII_VALIDITY_VALID
+            ? new Vector2(gazePoint.position.x, gazePoint.position.y)
+            : new Vector2(float.NaN, float.NaN);
+        lock (instance.gazeQueueLock)
         {
-            Vector2 point = new Vector2(gazePoint.position.x, gazePoint.position.y);
-            lock (instance.gazeQueueLock)
-            {
-                if (instance.gazePointQueue.Count < 10)
-                    instance.gazePointQueue.Enqueue((point, GazeLatencyStats.Now()));
-            }
+            if (instance.gazePointQueue.Count < 10)
+                instance.gazePointQueue.Enqueue((point, GazeLatencyStats.Now()));
         }
     }
 
@@ -587,21 +642,33 @@ public class StreamEngineDevice : MonoBehaviour
                 {
                     OnHeadPoseRotation.Invoke(headPose.Rotation);
                     var pos = headPose.Position / 1000f; // Convert mm to meters
+                    GazeStability.NoteHeadPose(headPose.Timestamp, pos, headPose.Rotation);
                     OnHeadPosePosition.Invoke(pos);
                 }
             }
         }
 
+        // Taken out under the lock and handled after it, so the native callback is never held up by
+        // what the listeners do (GazeStability writes its log here).
         lock (gazeQueueLock)
         {
             while (gazePointQueue.Count > 0)
-            {
-                var (point, enqueuedAt) = gazePointQueue.Dequeue();
-                GazeLatencyStats.RecordGazeDispatched(enqueuedAt);
-                OnGazePoint.Invoke(point);
-            }
+                _gazeBatch.Add(gazePointQueue.Dequeue());
         }
+        foreach (var (point, enqueuedAt) in _gazeBatch)
+        {
+            if (float.IsNaN(point.x))
+            {
+                GazeStability.NoteInvalid();
+                continue;
+            }
+            GazeLatencyStats.RecordGazeDispatched(enqueuedAt);
+            OnGazePoint.Invoke(point);
+        }
+        _gazeBatch.Clear();
     }
+
+    private readonly List<(Vector2 point, long enqueuedAt)> _gazeBatch = new List<(Vector2 point, long enqueuedAt)>();
 
     private void OnGUI()
     {
@@ -639,6 +706,9 @@ public class StreamEngineDevice : MonoBehaviour
                 {
                     Debug.Log("Unsubscribing from headpose");
                     ScreenbasedInterop.tobii_gaze_origin_unsubscribe(deviceContext);
+                    if (s_opennessSubscribed)
+                        ScreenbasedInterop.tobii_absolute_eye_openness_unsubscribe(deviceContext);
+                    s_opennessSubscribed = false;
                     result = ScreenbasedInterop.tobii_head_pose_unsubscribe(deviceContext);
                     if (result != tobii_error_t.TOBII_ERROR_NO_ERROR)
                         Debug.LogWarning($"Failed to unsubscribe from headpose {result}");

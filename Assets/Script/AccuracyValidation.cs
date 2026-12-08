@@ -114,13 +114,20 @@ public class AccuracyValidation : MonoBehaviour
     {
         if (_pointer != null)
             _pointer.RawSampleAdded += OnRawSample;
+        // the gaze dot is hidden meanwhile; keep the gaze log going for the check
+        _wasRecording = GazeStability.Recording;
+        GazeStability.Recording = true;
     }
 
     private void OnDisable()
     {
         if (_pointer != null)
             _pointer.RawSampleAdded -= OnRawSample;
+        GazeStability.Recording = _wasRecording;
+        GazeStability.Flush();
     }
+
+    private bool _wasRecording;
 
     private void OnRawSample(Vector2 raw)
     {

@@ -232,6 +232,7 @@ public class HeadFollow : MonoBehaviour
 
     private void OnDisable()
     {
+        GazeStability.RobotMoving = false;
         if (_device != null)
         {
             _device.OnHeadPosePosition.RemoveListener(OnHeadPosition);
@@ -387,6 +388,8 @@ public class HeadFollow : MonoBehaviour
 
         UpdateRobotReady();
         float now = Time.unscaledTime;
+        // the camera turns with the robot's head, so gaze is not trusted until it has settled
+        GazeStability.RobotMoving = IsMoving;
 
         // Keep the read-back current even while not moving: LateralOffsetDeg depends on it.
         if (_engaged && _robotReady && now >= _nextMotorRead)

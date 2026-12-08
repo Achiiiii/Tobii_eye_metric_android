@@ -68,6 +68,7 @@ public class EyeMetricFlow : MonoBehaviour
         V3Presence.Create(transform, _headFollow, _modeMenu, GoHome);
         V3Test.Create(_v3, metricTest, resultPage, () => { if (RobotDataSender.StartedForResult) ExitApp(); else GoHome(); });
         PositionGuide.Create(transform, _headFollow, metricTest);
+        EyeOpenGuide.Create(transform, _headFollow, metricTest);
         _driftCorrector = DriftCorrector.Create(transform, gazePointer, metricTest, _headFollow, gazeCalibrationManager);
         OptionReveal.Create(transform, metricTest, _driftCorrector, _headFollow, gazePointer);
         // Focuses the camera on the user's face at each head distance check.

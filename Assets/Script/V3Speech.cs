@@ -32,6 +32,8 @@ public static class V3Speech
             // home
             { "請選擇要進行的測驗", "Please choose a test." },
             { "你好！要來測一下視力嗎？請選擇雙眼或單眼檢測。", "Hello! Would you like to check your eyesight? Please choose both eyes or one eye." },
+            // eyes narrowed during the test (EyeOpenGuide)
+            { EyeOpenGuide.ReminderText, "Open your eyes wide and look at the screen." },
             // walk-away card (V3Presence)
             { "還在嗎？要繼續的話，請按繼續。", "Are you still there? To go on, please press Continue." },
             // head position (DetectDistance)

@@ -78,6 +78,10 @@ public class ButtonTrigger : MonoBehaviour
                 ResetDwell();
             return;
         }
+        // the head moving or the eyes narrowed: the gaze dot is held, so is the dwell - neither filling nor
+        // draining (through a blink the dot stays on the option and the dwell carries on)
+        if (GazeStability.DwellHold)
+            return;
 
         if (_isEnter)
         {
