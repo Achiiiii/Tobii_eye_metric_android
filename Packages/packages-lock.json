@@ -1,5 +1,12 @@
 {
   "dependencies": {
+    "com.kebbikit.core": {
+      "version": "https://github.com/Liam987567/kebbikit.git#db07954aba7217aa3658d179bb1b711b3a5c11f1",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "db07954aba7217aa3658d179bb1b711b3a5c11f1"
+    },
     "com.unity.collab-proxy": {
       "version": "2.12.4",
       "depth": 0,
