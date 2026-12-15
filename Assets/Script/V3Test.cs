@@ -15,8 +15,8 @@ using UnityEngine.UI;
 // The result is redrawn from MetricTest's ResultShown (values, message) as readouts (V3Readout), one per value.
 public class V3Test : MonoBehaviour
 {
-    // answer E centres on the 1024 x 600 screen (y down)
-    private static readonly Dictionary<string, Vector2> OptionAt = new Dictionary<string, Vector2>
+    // answer E centres on the 1024 x 600 screen (y down); V3Practice marks them too
+    public static readonly Dictionary<string, Vector2> OptionAt = new Dictionary<string, Vector2>
     {
         { "up", new Vector2(512f, 138f) }, { "down", new Vector2(512f, 490f) }, { "left", new Vector2(146f, 300f) }, { "right", new Vector2(878f, 300f) },
     };
@@ -27,6 +27,7 @@ public class V3Test : MonoBehaviour
     private Action _goHome;
 
     private GameObject _testView;
+    private Image _pageImage;   // the test page, in the light box's flat white
     private TextMeshProUGUI _tag, _level;
     private Image[] _bar = new Image[11], _barRing = new Image[11], _barGlow = new Image[11];
     // the symbol's framing marks (an L at each corner), snapping in a little as each trial begins
@@ -73,6 +74,7 @@ public class V3Test : MonoBehaviour
     private void RestyleScene()
     {
         var page = _test.GetComponent<Image>();
+        _pageImage = page;
         if (page != null)
             page.color = V3.LightFlat;
         var black = _test.blackRT.GetComponent<Image>();
@@ -168,7 +170,20 @@ public class V3Test : MonoBehaviour
     private void UpdateTest()
     {
         string side = _test.CurrentSide;
-        _tag.text = side == "left" ? V3.T("左眼測驗", "Left eye") : side == "both" ? V3.T("雙眼測驗", "Both eyes") : V3.T("右眼測驗", "Right eye");
+        // practice: the status row says "練習" and nothing more (the practice E is not a level of the test)
+        bool practice = _test.Practice;
+        if (_pageImage != null)
+            _pageImage.color = V3.LightFlat;
+        _tag.text = practice ? V3.T("練習", "Practice")
+            : side == "left" ? V3.T("左眼測驗", "Left eye") : side == "both" ? V3.T("雙眼測驗", "Both eyes") : V3.T("右眼測驗", "Right eye");
+        _level.gameObject.SetActive(!practice);
+        _levelSweep.gameObject.SetActive(!practice);
+        for (int i = 0; i < 11; i++)
+        {
+            _bar[i].gameObject.SetActive(!practice);
+            _barRing[i].gameObject.SetActive(!practice);
+            _barGlow[i].gameObject.SetActive(!practice);
+        }
         int level = _test.Level;
         _level.text = V3.T($"第 <size=22>{level}</size> 級", $"LEVEL <size=22>{level}</size>");
         for (int i = 0; i < 11; i++)
@@ -238,9 +253,7 @@ public class V3Test : MonoBehaviour
         }
         float size = _symbolPx = max.x - min.x;
         bool shown = _test.blackRT.gameObject.activeInHierarchy && size > 1f;
-        // the room between the symbol and the answer E's above and below it (they are the symbol's size)
-        float room = (OptionAt["down"].y - OptionAt["up"].y) / 2f - size;
-        float margin = Mathf.Min(0.3f * size + 12f, room * 0.45f);
+        float margin = FrameMargin(size);
         float arm = Mathf.Clamp(size * 0.22f, 10f, 22f);
         bool on = shown && margin >= 6f;
         float grow = 1f + 0.08f * (1f - (1f - Mathf.Pow(1f - _frameSnap, 3f)));
@@ -253,6 +266,14 @@ public class V3Test : MonoBehaviour
             Arm(_frame[2 * i], pts[i], next.normalized, arm, on);
             Arm(_frame[2 * i + 1], pts[i], prev.normalized, arm, on);
         }
+    }
+
+    // How far out from the symbol's edge the framing marks sit, for a symbol this size (layout px): close to it, and
+    // never more than about half the room to the answer E's above and below it (they are the symbol's size).
+    public static float FrameMargin(float size)
+    {
+        float room = (OptionAt["down"].y - OptionAt["up"].y) / 2f - size;
+        return Mathf.Min(0.16f * size + 8f, room * 0.45f);
     }
 
     private static void Arm(RectTransform arm, Vector2 from, Vector2 dir, float length, bool on)

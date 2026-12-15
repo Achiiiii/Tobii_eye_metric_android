@@ -49,6 +49,53 @@ public class MetricTest : MonoBehaviour
     // Raised with the final result: (mode, eye levels in test order, the message shown and spoken).
     public event Action<TestMode, List<int>, string> ResultShown;
 
+    // Practice (V3Practice, before the first round): the test's own symbol, answer E's, option reveal and gaze dwell,
+    // on a direction and level the practice picks. Answers are only reported (PracticeAnswered: side, right or not):
+    // nothing is scored or saved and the test's level does not move.
+    public bool Practice { get; private set; }
+    public event Action<string, bool> PracticeAnswered;
+    // Practice: the answer E's come in only once the gaze has really been on the symbol (OptionReveal), never by
+    // waiting; V3Practice brings them in itself if that does not happen.
+    public bool RevealOnLookOnly { get; private set; }
+
+    public void StartPractice(string side, int level, bool revealOnLookOnly = false)
+    {
+        Practice = true;
+        RevealOnLookOnly = revealOnLookOnly;
+        answerSide = side;
+        SetAnswerTransform();
+        SetLevel(level);
+        SetOptionsVisible(false);
+        SymbolShown?.Invoke();
+    }
+
+    // Practice: the answer E's showing but taking no gaze or touch (while V3Practice's guide cursor demonstrates).
+    public bool AnswersHeld
+    {
+        get => _answersHeld;
+        set
+        {
+            _answersHeld = value;
+            if (_optionGroups == null)
+                return;
+            foreach (var group in _optionGroups)
+            {
+                group.interactable = OptionsVisible && !value;
+                group.blocksRaycasts = OptionsVisible && !value;
+            }
+        }
+    }
+    private bool _answersHeld;
+
+    public void EndPractice()
+    {
+        Practice = false;
+        RevealOnLookOnly = false;
+        AnswersHeld = false;
+        answerSide = null;
+        SetLevel(curLevel);
+    }
+
     private int curLevel = 5;
     private string answerSide = null;
     private readonly string[] allSides = { "up", "down", "right", "left" };
@@ -91,6 +138,7 @@ public class MetricTest : MonoBehaviour
 
     public void StartMeticTest()
     {
+        RevealOnLookOnly = false;
         RandomSide();
         SetAnswerTransform();
         SetLevel(curLevel);
@@ -116,8 +164,8 @@ public class MetricTest : MonoBehaviour
         foreach (var group in _optionGroups)
         {
             group.DOKill();
-            group.interactable = visible;
-            group.blocksRaycasts = visible;
+            group.interactable = visible && !_answersHeld;
+            group.blocksRaycasts = visible && !_answersHeld;
             group.alpha = 0f;
             if (visible)
                 group.DOFade(1f, OptionPopSeconds * 0.5f);
@@ -146,6 +194,9 @@ public class MetricTest : MonoBehaviour
         wrong = 0;
         hadWrong = false;
         answerSide = null;
+        Practice = false;
+        RevealOnLookOnly = false;
+        _answersHeld = false;
         SetOptionsVisible(true);
     }
 
@@ -236,6 +287,11 @@ public class MetricTest : MonoBehaviour
         SideChosen?.Invoke(side);
         Answered?.Invoke();
         audioSource.Play();
+        if (Practice)
+        {
+            PracticeAnswered?.Invoke(side, side == answerSide);
+            return;
+        }
         if (side == answerSide) correct++;
         else wrong++;
 

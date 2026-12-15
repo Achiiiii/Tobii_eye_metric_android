@@ -62,11 +62,14 @@ public class EyeMetricFlow : MonoBehaviour
         KebbiMotion.Install(transform);
         KebbiLight.Install(transform);
         V3Speech.Install();
+        // Lets the head position, calibration and practice pages wait for Kebbi to finish speaking.
+        SpeechGate.Install(transform);
         V3Questionnaire.Create(_v3, qa, GoHome);
         V3Position.Create(_v3, detectDistance, _headFollow, canvasTrackBox, metricTest, BackToQuestionnaire);
         _v3Setup = V3Setup.Create(_v3, gazeCalibrationManager, metricTest, mainCanvas, Recalibrate, GoHome);
         V3Presence.Create(transform, _headFollow, _modeMenu, GoHome);
         V3Test.Create(_v3, metricTest, resultPage, () => { if (RobotDataSender.StartedForResult) ExitApp(); else GoHome(); });
+        V3Practice.Create(_v3, _v3Setup, metricTest, gazeCalibrationManager);
         PositionGuide.Create(transform, _headFollow, metricTest);
         EyeOpenGuide.Create(transform, _headFollow, metricTest);
         _driftCorrector = DriftCorrector.Create(transform, gazePointer, metricTest, _headFollow, gazeCalibrationManager);
@@ -354,8 +357,10 @@ public class EyeMetricFlow : MonoBehaviour
     private IEnumerator HeadConfirmedRoutine()
     {
         V3Sounds.Play(V3Sounds.Cue.Done);
-        PlayTTS("頭部位置確認完成");
+        int line = SpeechGate.Speak("頭部位置確認完成");
+        // at least the confirmation's pause (V3Position shows it), and the line said in full
         yield return new WaitForSeconds(HeadConfirmedSeconds);
+        yield return SpeechGate.WaitFor(line);
         _headConfirmedRoutine = null;
         gazeCalibrationManager.BeginFirstTrial();
     }
@@ -455,7 +460,6 @@ public class EyeMetricFlow : MonoBehaviour
 
     private static void PlayTTS(string text)
     {
-        Nuwa.stopTTS();
-        Nuwa.startTTS(text);
+        SpeechGate.Speak(text);
     }
 }

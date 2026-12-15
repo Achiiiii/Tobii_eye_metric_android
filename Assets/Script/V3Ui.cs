@@ -780,12 +780,12 @@ public static class V3
         return UnityEngine.Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
     }
 
-    public static void Speak(string text)
+    // Speaks the line (stopping the one before) and returns its number, to wait for with SpeechGate.
+    public static int Speak(string text)
     {
         if (string.IsNullOrEmpty(text))
-            return;
-        Nuwa.stopTTS();
-        Nuwa.startTTS(text);
+            return SpeechGate.CurrentLine;
+        return SpeechGate.Speak(text);
     }
 }
 

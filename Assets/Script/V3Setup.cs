@@ -5,16 +5,15 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // V3 pages between the head position check and the test: the cover-eye page (one-eye
-// mode), the calibration page with its 3 s start, the calibration dots on a plain page, the gaze practice (one E on
-// a square of glass + a gaze "start test" key, replacing the red-dot intro) and the countdown. GazeCalibrationManager
+// mode), the calibration page with its 3 s start, the calibration dots on a plain page, the page after the gaze
+// practice (the practice trials themselves run on the test page, V3Practice; then this page: the E's get smaller, choose
+// the closest, a gaze "start test" key) and the countdown. GazeCalibrationManager
 // still runs the sequence; these pages follow its events and call NextButton / ConfirmGazeIntro.
 public class V3Setup : MonoBehaviour
 {
     private enum View { None, Cover, CalIntro, CalRun, CalFailed, Practice, Countdown }
 
     private const float CalIntroSeconds = 3f;
-    private static readonly float[] TileX = { 512f };   // the practice tile's centre (y TileY + 90): a single E
-    private const float TileY = 196f;
 
     private V3Flow _flow;
     private GazeCalibrationManager _cal;
@@ -47,6 +46,9 @@ public class V3Setup : MonoBehaviour
     private const float StuckSeconds = 20f;
     private GameObject _stuck;
     private float _dotSince;
+    // the dot now shown, counted across the calibration's sequences (the centre, then the corners), as the card's
+    // lights are numbered
+    private int _dotNumber;
     private Action _recalibrate, _goHome;
     private RectTransform _target;
     private Image _targetCore;
@@ -58,18 +60,14 @@ public class V3Setup : MonoBehaviour
     private bool _targetOn;
     private float _targetScale;
 
-    private ButtonTrigger[] _tiles = new ButtonTrigger[TileX.Length];
-    private RectTransform[] _tileE = new RectTransform[TileX.Length];
-    private Image[] _tileEImg = new Image[TileX.Length];
-    private V3GlassFace[] _tileGlass = new V3GlassFace[TileX.Length];
-    private Image[][] _tileRim = new Image[TileX.Length][];
-    private GameObject[] _tileCheck = new GameObject[TileX.Length];
-    private bool[] _tileDone = new bool[TileX.Length];
-    private GameObject _lookTag;
-    private RectTransform _lookRing;
+    // the practice trials (V3Practice) are done: this page shows (until then the test page is up)
+    private bool _trialsDone;
     private V3.KeyParts _start;
     private ButtonTrigger _startTrigger;
-    private TextMeshProUGUI _pracText, _pracSub;
+    // "練習完成…" (SpeechGate): "開始測驗" can be chosen once it has been said in full
+    private int _practiceDoneLine;
+    private TextMeshProUGUI _pracText;
+    private V3Practice.Tag _pracTag;
 
     private TextMeshProUGUI _cdTag, _cdNumber, _cdCoverText;
     private V3.GuideParts _cdGuide;
@@ -223,50 +221,49 @@ public class V3Setup : MonoBehaviour
         _target.gameObject.SetActive(false);
     }
 
-    // Gaze practice: note and title, the test's black E on a square of the keys' glass (marked while not yet done, with
-    // a "看這裡" tag and a pulsing ring; chosen, the glass lights green inside its green rim, as an answer does),
-    // Kebbi's line, the gaze "開始測驗" key.
+    // After the practice trials: the practice tag (done, both lights green) and the title, the E's stepping down in size
+    // (as they will in the test) over a thin arrow and its words, Kebbi's line (choose the closest one when unsure) level
+    // with the gaze "開始測驗" key.
     private void BuildPractice(Transform root)
     {
         _pracPage = V3.Full("Practice", root).gameObject;
         var t = _pracPage.transform;
-        _pracSub = V3.Note(t, 40f, 70f);
+        _pracTag = V3Practice.Tag.Create(t, 40f, 76f, "練習完成", "Practice done");
+        for (int i = 0; i < _pracTag.Lights.Length; i++)
+            _pracTag.Paint(i, V3Practice.Tag.State.Done);
         _pracText = V3.Title(t, 40f, 106f, 940f, 44f, V3Type.Title);
-        for (int i = 0; i < TileX.Length; i++)
+        // the E's standing on one line, the row centred
+        float[] sizes = { 112f, 72f, 44f, 26f };
+        const float gap = 56f, bottom = 318f;
+        float row = 3f * gap;
+        foreach (float s in sizes)
+            row += s;
+        float x = 512f - row / 2f;
+        foreach (float s in sizes)
         {
-            int index = i;
-            float x = TileX[i] - 90f;
-            V3.PatchShadow(t, x, TileY, 180f, 180f, false);
-            var button = UiFactory.CreateButton("Tile", t, UiFactory.White, Color.white, () => OnTileDone(index));
-            button.transition = Selectable.Transition.None;
-            var tile = V3.At((RectTransform)button.transform, x, TileY, 180f, 180f);
-            _tileGlass[i] = V3GlassFace.Attach((Image)button.targetGraphic, 180f, 180f, 16f);
-            _tiles[i] = button.gameObject.AddComponent<ButtonTrigger>();
-            // chosen: the green rim and its light, as round a chosen answer
-            var glow = V3.Sprite("RimGlow", tile, V3.RimGlowSprite, V3.Green, -4f - V3.GlowReach, -4f - V3.GlowReach, 188f + 2f * V3.GlowReach, 188f + 2f * V3.GlowReach);
-            glow.type = Image.Type.Sliced;
-            var rim = V3.Sprite("Rim", tile, V3.RimSprite, V3.Green, -4f, -4f, 188f, 188f);
-            rim.type = Image.Type.Sliced;
-            _tileRim[i] = new[] { glow, rim };
-            var e = V3.Sprite("E", tile, ESprite(), V3.Ink, 38f, 38f, 104f, 104f);
-            e.rectTransform.pivot = UiFactory.Center;
-            e.rectTransform.anchoredPosition = new Vector2(90f, -90f);
-            _tileE[i] = e.rectTransform;
-            _tileEImg[i] = e;
-            _tileCheck[i] = V3.Sprite("Badge", tile, UiFactory.Circle, V3.Green, 162f, -12f, 30f, 30f).gameObject;
-            V3.Sprite("Check", _tileCheck[i].transform, V3.Icon("check"), V3.Ink, 6f, 6f, 18f, 18f);
+            V3.Sprite("E", t, ESprite(), V3.Ink, x, bottom - s, s, s);
+            x += s + gap;
         }
-        _lookRing = V3.Rect("LookRing", t, 0f, 0f, 150f, 150f);
-        _lookRing.pivot = UiFactory.Center;
-        V3.Sprite("Ring", _lookRing, RingSprite(43f, 1f), V3.Violet, 0f, 0f, 150f, 150f);
-        _lookTag = V3.Box("LookTag", t, V3.Violet, 0f, 0f, 64f, 26f).gameObject;
-        V3.Text("Text", _lookTag.transform, V3.Zh, "看這裡", "Look", V3Type.Label, Color.white, 0f, 0f, 64f, 26f, TextAlignmentOptions.Center);
-        _pracLine = V3.KebbiLine(t, 40f, 414f, V3Type.Key, 600f);
+        // a thin arrow under the row, smaller to the right
+        float ax = 512f - row / 2f, ay = 352f;
+        var ink = V3.A(V3.Ink, 0.25f);
+        V3.Box("Arrow", t, ink, ax, ay, row, 1.5f);
+        for (int i = 0; i < 2; i++)
+        {
+            var arm = V3.Box("Head", t, ink, ax + row, ay + 0.75f, 10f, 1.5f).rectTransform;
+            arm.pivot = new Vector2(0f, 0.5f);
+            arm.anchoredPosition = new Vector2(ax + row, -(ay + 0.75f));
+            arm.localEulerAngles = new Vector3(0f, 0f, i == 0 ? 180f - 35f : 180f + 35f);
+        }
+        V3.Text("Smaller", t, V3.Zh, "正式測驗時，E 會越來越小", "In the test, the E gets smaller", V3Type.Label, V3.Text2,
+            0f, ay + 14f, V3.W, 24f, TextAlignmentOptions.Top);
+        _pracLine = V3.KebbiLine(t, 40f, 490f, V3Type.Key, 600f);
+        _pracLine.Text.enableWordWrapping = false;
 
         _start = V3.Key(t, "開始測驗", "Start test", "arrowR", V3.Green, 772f, 470f, 210f);
         _start.Button.onClick.AddListener(() =>
         {
-            if (_view != View.Practice)
+            if (_view != View.Practice || !_trialsDone)
                 return;
             V3Sounds.Play(V3Sounds.Cue.Select);
             _cal.ConfirmGazeIntro();
@@ -320,6 +317,7 @@ public class V3Setup : MonoBehaviour
     private void OnCalibrationStarted()
     {
         _runText.text = V3.T("請看著畫面中央的圓點", "Look at the dot in the centre");
+        _dotNumber = 0;
         Show(View.CalRun);
     }
 
@@ -327,8 +325,10 @@ public class V3Setup : MonoBehaviour
     {
         _dotSince = Time.unscaledTime;
         _stuck.SetActive(false);
+        _dotNumber++;
+        int total = Mathf.Max(_calCore.Length, _dotNumber);
         _runText.text = count == 1 ? V3.T("請看著畫面中央的圓點", "Look at the dot in the centre")
-            : V3.T($"請看第 {index} 個圓點（共 {count} 個）", $"Look at dot {index} of {count}");
+            : V3.T($"請看第 {_dotNumber} 個圓點（共 {total} 個）", $"Look at dot {_dotNumber} of {total}");
         var canvas = _flow.Canvas;
         _target.anchoredPosition = new Vector2(screen.x / canvas.scaleFactor, screen.y / canvas.scaleFactor - V3.H);
         _target.gameObject.SetActive(true);
@@ -346,26 +346,25 @@ public class V3Setup : MonoBehaviour
         _runText.text = V3.T("很好，請保持頭部不動", "Good, keep your head still");
     }
 
+    // The practice trials run on the test page (V3Practice, which listens for the same event); this page waits.
     private void OnPracticeStarted()
     {
-        for (int i = 0; i < TileX.Length; i++)
-            _tileDone[i] = false;
+        _trialsDone = false;
         Show(View.Practice);
-        V3.Speak("這個圓圈會跟著您的眼睛。請看著標示的E不動，就能選取。");
     }
 
-    private void OnTileDone(int index)
+    public bool InPractice => _view == View.Practice;
+
+    // V3Practice: the trials are over - this page comes up with what the test will be like.
+    public void PracticeTrialsDone()
     {
-        if (_view != View.Practice || _tileDone[index])
+        if (_view != View.Practice)
             return;
-        _tileDone[index] = true;
-        V3Sounds.Play(V3Sounds.Cue.Select);
-        if (Array.TrueForAll(_tileDone, d => d))
-        {
-            V3.Speak("做得很好！請看著開始測驗的按鈕");
-            V3Sounds.Play(V3Sounds.Cue.Happy);
-            KebbiLight.Flash(KebbiLight.Green);
-        }
+        _trialsDone = true;
+        Show(View.Practice);
+        _practiceDoneLine = V3.Speak("練習完成。正式測驗時，E 會越來越小，看不清楚也請選一個最像的。準備好了，請看著開始測驗。");
+        V3Sounds.Play(V3Sounds.Cue.Happy);
+        KebbiLight.Flash(KebbiLight.Green);
     }
 
     private void OnCountdownStarted(string side, float seconds)
@@ -402,7 +401,7 @@ public class V3Setup : MonoBehaviour
         _coverPage.SetActive(view == View.Cover);
         _calPage.SetActive(view == View.CalIntro || view == View.CalFailed);
         _runPage.SetActive(view == View.CalRun);
-        _pracPage.SetActive(view == View.Practice);
+        _pracPage.SetActive(view == View.Practice && _trialsDone);
         _cdPage.SetActive(view == View.Countdown);
         if (view != View.CalRun)
         {
@@ -480,6 +479,12 @@ public class V3Setup : MonoBehaviour
                     lens.Ease();
                 break;
             case View.CalIntro:
+                // the 3 s start runs only once the instructions have been said in full: until then it stays at 3
+                if (!SpeechGate.Done(_cal.InstructionsLine))
+                {
+                    _viewSince = Time.unscaledTime;
+                    t = 0f;
+                }
                 _calHold.Trace = Mathf.Clamp01(t / CalIntroSeconds);
                 _calAuto.text = Mathf.Max(1, Mathf.CeilToInt(CalIntroSeconds - t)).ToString();
                 SetCalLights(Mathf.Min(5, 1 + Mathf.FloorToInt(t / CalIntroSeconds * 5f)), V3.Violet);
@@ -502,7 +507,8 @@ public class V3Setup : MonoBehaviour
                 UpdateTarget();
                 break;
             case View.Practice:
-                UpdatePractice();
+                if (_trialsDone)
+                    UpdatePractice();
                 break;
             case View.Countdown:
                 float left = Mathf.Max(0f, _cdSeconds - t);
@@ -571,50 +577,16 @@ public class V3Setup : MonoBehaviour
 
     private void UpdatePractice()
     {
-        int done = 0;
-        int next = -1;
-        for (int i = 0; i < TileX.Length; i++)
+        V3.SetKeyEnabled(_start, SpeechGate.Done(_practiceDoneLine));
+        _pracText.text = V3.T("現在看著「開始測驗」", "Now look at \"Start test\"");
+        string words = V3.T("看不清楚，也請選一個最像的。", "If you can't see it clearly, choose the closest.");
+        if (_pracLine.Text.text != words)
         {
-            if (_tileDone[i]) done++;
-            else if (next < 0) next = i;
-        }
-        for (int i = 0; i < TileX.Length; i++)
-        {
-            var button = _tiles[i].GetComponent<Button>();
-            button.interactable = i == next;
-            bool isNext = i == next;
-            _tileEImg[i].color = _tileDone[i] ? V3.A(V3.Ink, 0.45f) : isNext ? V3.Ink : V3.A(V3.Ink, 0.3f);
-            _tileCheck[i].SetActive(_tileDone[i]);
-            _tileGlass[i].Lit = _tileDone[i];
-            foreach (var line in _tileRim[i])
-                line.enabled = _tileDone[i];
-            // the E is a key: looked at, it sinks 10 px and shrinks (the glass shading as it is pressed); chosen, it comes
-            // back up
-            float press = !_tileDone[i] && _tiles[i].Gazed && isNext ? 0.62f : 0f;
-            _tileGlass[i].Press = press;
-            V3KeyPress.Ease(_tileE[i], new Vector2(90f, -90f), press, isNext && !_tiles[i].Gazed);
-        }
-        bool tilesDone = next < 0;
-        _lookTag.SetActive(!tilesDone);
-        _lookRing.gameObject.SetActive(!tilesDone && !_tiles[Mathf.Max(0, next)].Gazed);
-        if (!tilesDone)
-        {
-            Vector2 c = new Vector2(TileX[next], -(TileY + 90f));
-            ((RectTransform)_lookTag.transform).anchoredPosition = new Vector2(c.x - 32f, -(TileY - 34f));
-            _lookRing.anchoredPosition = c;
-            float k = Mathf.Repeat(Time.unscaledTime / 1.4f, 1f);
-            _lookRing.localScale = Vector3.one * Mathf.Lerp(0.9f, 1.1f, 1f - Mathf.Pow(1f - k, 3f));
-            _lookRing.GetComponentInChildren<Image>().color = V3.A(V3.Violet, 1f - k);
-        }
-
-        V3.SetKeyEnabled(_start, tilesDone);
-        _pracSub.text = V3.T("視線練習  ·  用眼睛操作", "Gaze practice  ·  use your eyes") + (tilesDone || TileX.Length == 1 ? "" : $"  ·  {done} / {TileX.Length}");
-        _pracText.text = tilesDone ? V3.T("現在看著「開始測驗」", "Now look at \"Start test\"") : V3.T("看著標示的 E，直到它被按下去", "Look at the marked E until it presses down");
-        // the title says what to do; Kebbi's line comes only once it is done
-        _pracLine.Root.gameObject.SetActive(tilesDone);
-        string words = V3.T("做得很好！", "Well done!");
-        if (tilesDone && _pracLine.Text.text != words)
             V3.SetLine(_pracLine, words);
+            _pracTag.Layout();
+            // level with the start key (y 470, 72 high)
+            _pracLine.Root.anchoredPosition = new Vector2(40f, -(506f - _pracLine.Root.sizeDelta.y / 2f));
+        }
     }
 
     // ==================== sprites ====================

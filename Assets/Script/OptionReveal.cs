@@ -5,10 +5,17 @@ using UnityEngine;
 // a quarter of trials were lost to fixations that sat nearer an option).
 // The wait counts from when the robot's head is still - HeadFollow may correct just after an
 // answer, and gaze while the screen moves is useless - with an overall cap.
+// In practice (MetricTest.RevealOnLookOnly) there is no cap: only the gaze cursor resting on the
+// symbol brings them in.
 public class OptionReveal : MonoBehaviour
 {
     private const float WaitAfterStillSeconds = 1.2f;
     private const float MaxWaitSeconds = 2f;
+    // RevealOnLookOnly: the gaze cursor within this far of the symbol (1024-wide layout px; the answer
+    // E's above and below are about 176 away), this long, on fresh samples.
+    private const float LookRadius = 110f;
+    private const float LookSeconds = 0.3f;
+    private const float SampleFreshSeconds = 0.25f;
 
     private MetricTest _metricTest;
     private DriftCorrector _drift;
@@ -18,6 +25,8 @@ public class OptionReveal : MonoBehaviour
     private bool _waiting;
     private float _shownAt;
     private float _stillSince = -1f;
+    private float _onSymbolSince = -1f;
+    private float _lastSampleAt = -100f;
 
     public static OptionReveal Create(Transform parent, MetricTest metricTest, DriftCorrector drift, HeadFollow head, FollowGazePoint2D pointer)
     {
@@ -37,11 +46,18 @@ public class OptionReveal : MonoBehaviour
     private void OnEnable()
     {
         _metricTest.SymbolShown += OnSymbolShown;
+        _pointer.RawSampleAdded += OnSample;
     }
 
     private void OnDisable()
     {
         _metricTest.SymbolShown -= OnSymbolShown;
+        _pointer.RawSampleAdded -= OnSample;
+    }
+
+    private void OnSample(Vector2 raw)
+    {
+        _lastSampleAt = Time.unscaledTime;
     }
 
     private void OnSymbolShown()
@@ -50,6 +66,7 @@ public class OptionReveal : MonoBehaviour
         _waiting = true;
         _shownAt = Time.unscaledTime;
         _stillSince = -1f;
+        _onSymbolSince = -1f;
     }
 
     private void Update()
@@ -60,6 +77,17 @@ public class OptionReveal : MonoBehaviour
         {
             _waiting = false;
             GazeSelectionGate.Open();
+            return;
+        }
+        // Brought in by someone else (V3Practice giving up on the look).
+        if (_metricTest.OptionsVisible)
+        {
+            _waiting = false;
+            return;
+        }
+        if (_metricTest.RevealOnLookOnly)
+        {
+            UpdateLookOnly();
             return;
         }
         // Nothing to learn from with the correction off: show the options straight away.
@@ -89,6 +117,38 @@ public class OptionReveal : MonoBehaviour
             Reveal("waited");
         else if (now - _shownAt >= MaxWaitSeconds)
             Reveal("cap");
+    }
+
+    // Only a real look: the gaze cursor held on the symbol.
+    private void UpdateLookOnly()
+    {
+        if (PositionGuide.Active)
+        {
+            _onSymbolSince = -1f;
+            return;
+        }
+        float now = Time.unscaledTime;
+        bool fresh = now - _lastSampleAt <= SampleFreshSeconds;
+        bool on = fresh && _pointer.gameObject.activeInHierarchy && OnSymbol();
+        if (!on)
+            _onSymbolSince = -1f;
+        else if (_onSymbolSince < 0f)
+            _onSymbolSince = now;
+        else if (now - _onSymbolSince >= LookSeconds)
+        {
+            GazeSelectionGate.Close(_pointer);
+            Reveal("gaze held on the symbol");
+        }
+    }
+
+    private bool OnSymbol()
+    {
+        var rect = _metricTest.blackRT;
+        var canvas = rect.GetComponentInParent<Canvas>().rootCanvas;
+        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        Vector2 symbol = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
+        float radius = LookRadius * Screen.width / V3.W;
+        return Vector2.Distance(_pointer.DisplayedScreenPosition, symbol) <= radius;
     }
 
     private void Reveal(string reason)

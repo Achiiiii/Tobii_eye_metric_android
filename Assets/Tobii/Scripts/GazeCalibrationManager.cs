@@ -297,7 +297,7 @@ namespace Tobii
             lines.Add("準備好後，請按右下角的繼續按鈕");
             content.text = string.Join("\n", lines);
             string headHint = headPositionConfirmed ? "接下來請保持頭部不動。" : "請保持頭部不動。";
-            PlayTTS(headHint + coverHint);
+            InstructionsLine = SpeechGate.Speak(headHint + coverHint);
             TrialInstructionsShown?.Invoke(side);
         }
 
@@ -350,6 +350,11 @@ namespace Tobii
             if (_deviceCalibrationActive)
                 StartCoroutine(StopDeviceCalibration());
         }
+
+        /// <summary>
+        /// The calibration instructions' line (SpeechGate): the calibration starts only after it has been said.
+        /// </summary>
+        public int InstructionsLine { get; private set; }
 
         private void PlayTTS(string text)
         {

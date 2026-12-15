@@ -52,6 +52,11 @@ public class DetectDistance : MonoBehaviour
     private float _nextSpeechTime;
     private int _pendingEyeLevel;
     private float _eyeLevelSince;
+    // The opening instructions' line (SpeechGate): the position is not confirmed, and no guidance is spoken over
+    // them, until they have been said in full.
+    private int _introLine;
+    // The latest line spoken here: the confirmation waits for it too.
+    private int _lastLine;
 
     void Update()
     {
@@ -72,7 +77,10 @@ public class DetectDistance : MonoBehaviour
 
         if (rawZone == DistanceZone.InRange && rawEyeLevel == 0 && EyeLevel == 0) _validateTime += Time.deltaTime;
         else _validateTime = 0;
-        if (_validateTime >= HoldSeconds)
+        // held long enough, but still speaking: stay full until the line has been said
+        if (_validateTime >= HoldSeconds && !SpeechGate.Done(_lastLine))
+            _validateTime = HoldSeconds;
+        else if (_validateTime >= HoldSeconds)
         {
             _validateTime = 0;
             _locker = false;
@@ -91,6 +99,7 @@ public class DetectDistance : MonoBehaviour
         _pendingEyeLevel = 0;
         _locker = true;
         PlayTTS("請將頭部距離機器人大約四十公分，臉部與螢幕保持平行。調整到畫面變成綠色後，請保持不動");
+        _introLine = _lastLine;
         _nextSpeechTime = Time.time + IntroSpeechSeconds;
     }
 
@@ -156,7 +165,7 @@ public class DetectDistance : MonoBehaviour
     {
         // Counted even when speech is suppressed so reminders stay spaced out.
         _lastGuidanceTime = Time.time;
-        if (Time.time < _nextSpeechTime)
+        if (Time.time < _nextSpeechTime || !SpeechGate.Done(_introLine))
             return;
 
         switch (Zone)
@@ -183,7 +192,6 @@ public class DetectDistance : MonoBehaviour
     {
         if (text == "")
             return;
-        Nuwa.stopTTS();
-        Nuwa.startTTS(text);
+        _lastLine = SpeechGate.Speak(text);
     }
 }

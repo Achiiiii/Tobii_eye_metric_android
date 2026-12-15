@@ -51,8 +51,14 @@ public static class V3Speech
             { "校正沒有成功，請按重新校正，再看一次圓點", "Calibration did not succeed. Please press Recalibrate and look at the dots again." },
             // practice
             { "校正好像卡住了，可以重新對準，或回到首頁。", "Calibration seems stuck. You can line up again or go back home." },
-            { "這個圓圈會跟著您的眼睛。請看著標示的E不動，就能選取。", "This ring follows your eyes. Look at the marked E and hold still to select it." },
-            { "做得很好！請看著開始測驗的按鈕", "Well done! Now look at the Start test button." },
+            // practice trials and the test (V3Practice)
+            { "換您自己試試看。E 的開口朝哪邊，就看哪一邊的 E。", "Now try it yourself. Whichever way the E opens, look at the E on that side." },
+            { "先看中間的 E。", "First, look at the E in the middle." },
+            { "選對了。", "That's right." },
+            { "練習完成。正式測驗時，E 會越來越小，看不清楚也請選一個最像的。準備好了，請看著開始測驗。",
+              "Practice done. In the test the E gets smaller. If you can't see it clearly, choose the one that looks closest. When you are ready, look at Start test." },
+            { "E 的開口朝哪邊，就看哪一邊的 E。", "Whichever way the E opens, look at the E on that side." },
+            { "看不清楚也沒關係，請選一個最像的。", "If you can't see it clearly, that's all right. Choose the one that looks closest." },
             // countdown
             { "右眼測驗，即將開始", "Right eye test, starting soon." },
             { "左眼測驗，即將開始", "Left eye test, starting soon." },
@@ -75,6 +81,21 @@ public static class V3Speech
         foreach (var (hz, he) in heads)
             foreach (var (cz, ce) in covers)
                 t[hz + cz] = (he + ce).Trim();
+
+        // practice steps: which way the E opens, following the guide cursor to that answer, and both again on trial 2
+        foreach (var (dir, opensZh, whereZh, en) in new[]
+        {
+            ("right", "朝右", "右邊", "right"), ("left", "朝左", "左邊", "left"), ("up", "朝上", "上面", "up"), ("down", "朝下", "下面", "down"),
+        })
+        {
+            bool upDown = dir == "up" || dir == "down";
+            string opens = upDown ? $"The E opens {en}." : $"The E opens to the {en}.";
+            string follow = upDown ? $"Follow the cursor with your eyes to the E at the {(dir == "up" ? "top" : "bottom")}."
+                : $"Follow the cursor with your eyes to the E on the {en}.";
+            t[$"E 的開口{opensZh}。"] = opens;
+            t[$"眼睛跟著游標，看{whereZh}的 E。"] = follow;
+            t[$"再試試看。E 的開口{opensZh}，眼睛跟著游標，看{whereZh}的 E。"] = "Try again. " + opens + " " + follow;
+        }
 
         // the pause card opens with its title, then the direction
         foreach (var dir in new[] { "請往左移一點", "請往右移一點", "請往前靠近一點", "請往後遠離一點" })
